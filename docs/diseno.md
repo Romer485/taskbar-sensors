@@ -13,6 +13,13 @@ de tareas, sin el recuadro opaco que desentonaba, con temas, configuración y ac
 - Avisa de versiones nuevas y las instala con un clic, tras verificar su firma.
 - No toca TaskbarSensors 1.1: nombre, carpeta, tarea y ajustes son distintos.
 
+## Uso en porcentaje (2.1)
+- `CPU 44° 12%  GPU 43° 5%  RAM 51%  DISCO 3%`. El uso va junto a su temperatura y cada dato tiene su interruptor.
+- Los datos nuevos vienen apagados: al actualizar, la franja sigue como estaba.
+- Disco es la actividad del más ocupado, no el espacio lleno.
+- El uso no cambia de color: llegar al 100 % un momento es normal. La RAM conserva sus avisos.
+- En una barra vertical el uso pasa a su propia celda.
+
 ## Fuera de esta versión
 Sensores AMD, varios monitores, gráficos históricos y telemetría.
 
@@ -27,7 +34,7 @@ Sensores AMD, varios monitores, gráficos históricos y telemetría.
 | --- | --- |
 | `config.rs` | Ajustes en `%LOCALAPPDATA%\taskbar-sensors\config.json` |
 | `palette.rs` | Colores, niveles de temperatura y contraste |
-| `sensors/` | CPU Intel (PawnIO), GPU NVIDIA (NVML) y RAM |
+| `sensors/` | CPU Intel (PawnIO), GPU NVIDIA (NVML), RAM y uso de CPU y disco (contadores de Windows) |
 | `overlay/` | Ventana de la franja, posición y dibujo |
 | `settings.rs` | Ventana de configuración |
 | `autostart.rs` | Tarea programada con permisos elevados |

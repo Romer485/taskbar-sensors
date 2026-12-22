@@ -51,9 +51,13 @@ pub struct Config {
     pub accent: Accent,
     pub text_tone: TextTone,
     pub scale: f32,
+    /// Temperaturas. El uso va aparte.
     pub show_cpu: bool,
     pub show_gpu: bool,
     pub show_ram: bool,
+    pub show_cpu_usage: bool,
+    pub show_gpu_usage: bool,
+    pub show_disk: bool,
     pub cpu: Limits,
     pub gpu: Limits,
     pub ram: Limits,
@@ -75,6 +79,9 @@ impl Default for Config {
             show_cpu: true,
             show_gpu: true,
             show_ram: true,
+            show_cpu_usage: false,
+            show_gpu_usage: false,
+            show_disk: false,
             cpu: Limits { warn: 70, hot: 85 },
             gpu: Limits { warn: 70, hot: 83 },
             ram: Limits { warn: 75, hot: 90 },
@@ -116,10 +123,18 @@ impl Config {
             limits.hot = limits.hot.clamp(limits.warn + 1, 110);
         }
         // Sin datos visibles no habría dónde hacer clic para volver a configurarla.
-        if !(self.show_cpu || self.show_gpu || self.show_ram) {
+        if self.visible() == 0 {
             self.show_cpu = true;
         }
         self
+    }
+
+    /// Cuántos datos se muestran en la franja.
+    pub fn visible(&self) -> usize {
+        [self.show_cpu, self.show_cpu_usage, self.show_gpu, self.show_gpu_usage, self.show_ram, self.show_disk]
+            .into_iter()
+            .filter(|shown| *shown)
+            .count()
     }
 
     /// Escribe a un temporal y lo renombra para no dejar nunca un archivo a medias.
@@ -147,6 +162,13 @@ mod tests {
     }
 
     #[test]
+    fn usage_alone_is_enough() {
+        let config = Config::parse(r#"{"show_cpu":false,"show_gpu":false,"show_ram":false,"show_cpu_usage":true}"#);
+        assert!(!config.show_cpu);
+        assert_eq!(config.visible(), 1);
+    }
+
+    #[test]
     fn round_trip() {
         let config = Config { theme: Theme::Pills, near_tray: false, offset: 321, ..Config::default() };
         assert_eq!(Config::parse(&serde_json::to_string(&config).unwrap()), config);
@@ -155,7 +177,8 @@ mod tests {
     #[test]
     fn unusable_values_are_corrected() {
         let config = Config::parse(
-            r#"{"scale":99,"show_cpu":false,"show_gpu":false,"show_ram":false,"cpu":{"warn":95,"hot":40}}"#,
+            r#"{"scale":99,"show_cpu":false,"show_gpu":false,"show_ram":false,"show_cpu_usage":false,
+                "show_gpu_usage":false,"show_disk":false,"cpu":{"warn":95,"hot":40}}"#,
         );
         assert_eq!(config.scale, 1.5);
         assert!(config.show_cpu);

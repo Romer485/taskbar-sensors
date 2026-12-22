@@ -20,7 +20,7 @@ use crate::sensors::{Reading, Sensors};
 use crate::{autostart, system, update};
 
 pub const TITLE: &str = "Configuración de Taskbar Sensors";
-const SIZE: [f32; 2] = [560.0, 640.0];
+const SIZE: [f32; 2] = [640.0, 680.0];
 const BAR: Color32 = Color32::from_rgb(32, 32, 36);
 const LIGHT_BAR: Color32 = Color32::from_rgb(238, 238, 240);
 
@@ -38,7 +38,7 @@ pub fn run() -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(SIZE)
-            .with_min_inner_size([500.0, 420.0])
+            .with_min_inner_size([600.0, 420.0])
             .with_icon(icon),
         centered: true,
         ..Default::default()
@@ -274,29 +274,32 @@ impl Settings {
     }
 
     fn data(&mut self, ui: &mut Ui, reading: &Reading) {
-        let visible = [self.config.show_cpu, self.config.show_gpu, self.config.show_ram].iter().filter(|v| **v).count();
+        let last = self.config.visible() == 1;
         let config = &mut self.config;
-        sensor(
-            ui,
-            "Procesador",
-            "°",
-            reading.cpu,
-            reading.cpu_error.as_deref(),
-            &mut config.show_cpu,
-            &mut config.cpu,
-            visible,
-        );
-        sensor(
-            ui,
-            "Tarjeta gráfica",
-            "°",
-            reading.gpu,
-            reading.gpu_error.as_deref(),
-            &mut config.show_gpu,
-            &mut config.gpu,
-            visible,
-        );
-        sensor(ui, "Memoria RAM", "%", reading.ram, None, &mut config.show_ram, &mut config.ram, visible);
+        let load_error = reading.load_error.as_deref();
+        sensor(ui, "Procesador", |ui| {
+            let status = status(reading.cpu, "°", reading.cpu_error.as_deref());
+            show_row(ui, "Temperatura", &status, &mut config.show_cpu, last);
+            limit_rows(ui, "°", config.show_cpu, &mut config.cpu);
+            show_row(ui, "Uso", &status_usage(reading.cpu_usage, load_error), &mut config.show_cpu_usage, last);
+        });
+        sensor(ui, "Tarjeta gráfica", |ui| {
+            let error = reading.gpu_error.as_deref();
+            show_row(ui, "Temperatura", &status(reading.gpu, "°", error), &mut config.show_gpu, last);
+            limit_rows(ui, "°", config.show_gpu, &mut config.gpu);
+            show_row(ui, "Uso", &status_usage(reading.gpu_usage, error), &mut config.show_gpu_usage, last);
+        });
+        sensor(ui, "Memoria RAM", |ui| {
+            show_row(ui, "Uso", &status(reading.ram, "%", None), &mut config.show_ram, last);
+            limit_rows(ui, "%", config.show_ram, &mut config.ram);
+        });
+        sensor(ui, "Disco", |ui| {
+            let status = match reading.disk {
+                Some(value) => format!("Ahora: {value}%. Con varios discos, el más ocupado"),
+                None => status_usage(None, load_error),
+            };
+            show_row(ui, "Uso", &status, &mut config.show_disk, last);
+        });
         if !system::is_elevated() {
             ui.label(RichText::new("La temperatura del procesador necesita permisos de administrador.").weak());
             if ui.button("Reiniciar la franja como administrador").clicked() && system::relaunch_elevated("--replace") {
@@ -379,40 +382,46 @@ impl Settings {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn sensor(
-    ui: &mut Ui,
-    name: &str,
-    unit: &str,
-    value: Option<u32>,
-    error: Option<&str>,
-    shown: &mut bool,
-    limits: &mut Limits,
-    visible: usize,
-) {
-    group(ui, |ui| {
-        let status = match (value, error) {
-            (Some(value), _) => format!("Ahora: {value}{unit}"),
-            (None, Some(error)) => error.to_string(),
-            (None, None) => "Leyendo…".into(),
-        };
-        row(ui, name, &status, |ui| {
-            // Siempre queda un dato: sin franja no habría dónde hacer clic.
-            ui.add_enabled_ui(!(*shown && visible == 1), |ui| toggle(ui, shown)).response.on_hover_text(
-                if *shown && visible == 1 { "Debe quedar al menos un dato visible" } else { "Mostrar u ocultar" },
-            );
+fn status(value: Option<u32>, unit: &str, error: Option<&str>) -> String {
+    match (value, error) {
+        (Some(value), _) => format!("Ahora: {value}{unit}"),
+        (None, Some(error)) => error.to_string(),
+        (None, None) => "Leyendo…".into(),
+    }
+}
+
+fn status_usage(value: Option<u32>, error: Option<&str>) -> String {
+    status(value, "%", error.or(Some("Este equipo no lo informa")))
+}
+
+fn sensor(ui: &mut Ui, name: &str, content: impl FnOnce(&mut Ui)) {
+    heading(ui, name);
+    group(ui, content);
+    ui.add_space(14.0);
+}
+
+/// Fila para mostrar u ocultar un dato. Siempre queda uno: sin franja no habría dónde hacer clic.
+fn show_row(ui: &mut Ui, title: &str, status: &str, shown: &mut bool, last: bool) {
+    let locked = *shown && last;
+    row(ui, title, status, |ui| {
+        ui.add_enabled_ui(!locked, |ui| toggle(ui, shown)).response.on_hover_text(if locked {
+            "Debe quedar al menos un dato visible"
+        } else {
+            "Mostrar u ocultar"
         });
-        ui.add_enabled_ui(*shown, |ui| {
-            row(ui, "Avisar en ámbar desde", "", |ui| {
-                ui.add(egui::Slider::new(&mut limits.warn, 30..=99).suffix(unit));
-            });
-            row(ui, "Avisar en rojo desde", "", |ui| {
-                ui.add(egui::Slider::new(&mut limits.hot, 31..=100).suffix(unit));
-            });
-        });
-        limits.hot = limits.hot.max(limits.warn + 1);
     });
-    ui.add_space(10.0);
+}
+
+fn limit_rows(ui: &mut Ui, unit: &str, enabled: bool, limits: &mut Limits) {
+    ui.add_enabled_ui(enabled, |ui| {
+        row(ui, "Avisar en ámbar desde", "", |ui| {
+            ui.add(egui::Slider::new(&mut limits.warn, 30..=99).suffix(unit));
+        });
+        row(ui, "Avisar en rojo desde", "", |ui| {
+            ui.add(egui::Slider::new(&mut limits.hot, 31..=100).suffix(unit));
+        });
+    });
+    limits.hot = limits.hot.max(limits.warn + 1);
 }
 
 fn heading(ui: &mut Ui, text: &str) {
@@ -510,7 +519,7 @@ fn theme_row(
     let visuals = ui.visuals();
     let radius = CornerRadius::same(8);
     ui.painter().rect_filled(rect, radius, visuals.faint_bg_color);
-    let bar = Rect::from_min_max(rect.min + vec2(130.0, 0.0), rect.max);
+    let bar = Rect::from_min_max(rect.min + vec2(110.0, 0.0), rect.max);
     let right = CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 };
     ui.painter().rect_filled(bar, right, if dark_bar { BAR } else { LIGHT_BAR });
     if selected || response.hovered() {
@@ -550,6 +559,7 @@ fn preview(ui: &Ui, bar: Rect, theme: Theme, p: &Palette, metrics: &[crate::over
         .iter()
         .map(|m| {
             let (n, v) = (width(m.name, font(name_size, false)), width(&m.text, font(value_size, true)));
+            let v = v + m.usage.as_ref().map_or(0.0, |usage| 4.0 + width(usage, font(value_size, true)));
             let total = match theme {
                 Theme::Clean | Theme::Color => n + 4.0 + v,
                 Theme::Bars => (n + 8.0 + v).max(54.0),
@@ -562,18 +572,25 @@ fn preview(ui: &Ui, bar: Rect, theme: Theme, p: &Palette, metrics: &[crate::over
     let gap = if theme == Theme::Pills { 6.0 } else { 10.0 };
     let total = cells.iter().map(|c| c.2).sum::<f32>() + gap * cells.len().saturating_sub(1) as f32;
     let (mut x, y) = (bar.center().x - total / 2.0, bar.center().y);
-    for (m, (name, _, width)) in metrics.iter().zip(cells) {
+    for (m, (name, value, width)) in metrics.iter().zip(cells) {
+        // La temperatura y, si se muestra, el uso a su derecha.
+        let values = |at: Pos2, c: Rgb| {
+            put(at, Align2::LEFT_CENTER, &m.text, font(value_size, true), c);
+            if let Some(usage) = &m.usage {
+                put(at + vec2(value, 0.0), Align2::RIGHT_CENTER, usage, font(value_size, true), p.text);
+            }
+        };
         let level = p.level(m.level);
         let quiet = if m.level == Level::Normal { p.text } else { level };
         match theme {
             Theme::Clean | Theme::Color => {
                 put(pos2(x, y), Align2::LEFT_CENTER, m.name, font(name_size, false), p.dim);
                 let c = if theme == Theme::Color { level } else { quiet };
-                put(pos2(x + name + 4.0, y), Align2::LEFT_CENTER, &m.text, font(value_size, true), c);
+                values(pos2(x + name + 4.0, y), c);
             }
             Theme::Bars => {
                 put(pos2(x, y - 3.0), Align2::LEFT_CENTER, m.name, font(name_size, false), p.dim);
-                put(pos2(x + width, y - 3.0), Align2::RIGHT_CENTER, &m.text, font(value_size, true), quiet);
+                values(pos2(x + width - value, y - 3.0), quiet);
                 let track = Rect::from_min_size(pos2(x, y + 7.0), vec2(width, 3.0));
                 painter.rect_filled(track, 1.5, color(p.track));
                 if m.fraction > 0.0 {
@@ -586,10 +603,10 @@ fn preview(ui: &Ui, bar: Rect, theme: Theme, p: &Palette, metrics: &[crate::over
                 painter.rect_stroke(pill, CornerRadius::same(12), Stroke::new(1.0, color(p.track)), StrokeKind::Inside);
                 painter.circle_filled(pos2(x + 13.0, y), 3.0, color(level));
                 put(pos2(x + 21.0, y), Align2::LEFT_CENTER, m.name, font(name_size, false), p.dim);
-                put(pos2(x + 25.0 + name, y), Align2::LEFT_CENTER, &m.text, font(value_size, true), quiet);
+                values(pos2(x + 25.0 + name, y), quiet);
             }
             Theme::Compact => {
-                put(pos2(x + width / 2.0, y - 7.0), Align2::CENTER_CENTER, &m.text, font(value_size, true), level);
+                values(pos2(x + (width - value) / 2.0, y - 7.0), level);
                 put(pos2(x + width / 2.0, y + 9.0), Align2::CENTER_CENTER, m.name, font(name_size, false), p.dim);
             }
         }

@@ -2,20 +2,26 @@
 
 mod cpu_intel;
 mod gpu_nvidia;
+mod load;
 mod memory;
 
 use std::time::{Duration, Instant};
 
 use cpu_intel::IntelCpu;
 use gpu_nvidia::NvidiaGpu;
+use load::LoadMeter;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
     pub cpu: Option<u32>,
     pub gpu: Option<u32>,
     pub ram: Option<u32>,
+    pub cpu_usage: Option<u32>,
+    pub gpu_usage: Option<u32>,
+    pub disk: Option<u32>,
     pub cpu_error: Option<String>,
     pub gpu_error: Option<String>,
+    pub load_error: Option<String>,
 }
 
 /// Fuente que se abre al primer uso y se reintenta cada cierto tiempo si falla.
@@ -32,11 +38,11 @@ impl<T> Source<T> {
         Self { device: None, retry_at: None, error: None }
     }
 
-    fn read(
+    fn read<R>(
         &mut self,
         open: impl FnOnce() -> Result<T, String>,
-        read: impl FnOnce(&T) -> Result<u32, String>,
-    ) -> Option<u32> {
+        read: impl FnOnce(&T) -> Result<R, String>,
+    ) -> Option<R> {
         if self.device.is_none() {
             if self.retry_at.is_some_and(|at| Instant::now() < at) {
                 return None;
@@ -58,7 +64,7 @@ impl<T> Source<T> {
         }
     }
 
-    fn fail(&mut self, error: String) -> Option<u32> {
+    fn fail<R>(&mut self, error: String) -> Option<R> {
         self.error = Some(error);
         self.retry_at = Some(Instant::now() + Self::RETRY);
         None
@@ -68,22 +74,28 @@ impl<T> Source<T> {
 pub struct Sensors {
     cpu: Source<IntelCpu>,
     gpu: Source<NvidiaGpu>,
+    load: Source<LoadMeter>,
 }
 
 impl Sensors {
     pub fn new() -> Self {
-        Self { cpu: Source::new(), gpu: Source::new() }
+        Self { cpu: Source::new(), gpu: Source::new(), load: Source::new() }
     }
 
     pub fn read(&mut self) -> Reading {
         let cpu = self.cpu.read(IntelCpu::open, IntelCpu::temperature);
         let gpu = self.gpu.read(NvidiaGpu::open, NvidiaGpu::temperature);
+        let load = self.load.read(LoadMeter::open, LoadMeter::read).unwrap_or_default();
         Reading {
             cpu,
             gpu,
             ram: memory::used_percent(),
+            cpu_usage: load.cpu,
+            gpu_usage: self.gpu.device.as_ref().and_then(NvidiaGpu::usage),
+            disk: load.disk,
             cpu_error: self.cpu.error.clone(),
             gpu_error: self.gpu.error.clone(),
+            load_error: self.load.error.clone(),
         }
     }
 }

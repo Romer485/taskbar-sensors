@@ -1,6 +1,6 @@
 # Taskbar Sensors
 
-Temperatura de CPU y GPU y uso de RAM en la barra de tareas de Windows. Transparente, ligero y sin iconos.
+Temperatura y uso de CPU y GPU, RAM y disco en la barra de tareas de Windows. Transparente, ligero y sin iconos.
 
 ![La franja junto al reloj](docs/franja.png)
 
@@ -27,9 +27,14 @@ y los números cambian a ámbar o rojo en los límites que elijas.
 
 | Dato | Origen | Requisitos |
 | --- | --- | --- |
-| CPU | Temperatura del paquete | CPU Intel, PawnIO y permisos de administrador |
-| GPU | Temperatura del núcleo; con varias, la más alta | GPU NVIDIA |
+| CPU, temperatura | Temperatura del paquete | CPU Intel, PawnIO y permisos de administrador |
+| CPU, uso | El mismo contador que el Administrador de tareas | Ninguno |
+| GPU, temperatura y uso | Controlador de NVIDIA; con varias, el valor más alto | GPU NVIDIA |
 | RAM | Memoria física en uso | Ninguno |
+| Disco | Actividad, no espacio ocupado; con varios, el más ocupado | Ninguno |
+
+De inicio se ven las temperaturas y la RAM. El uso de CPU, GPU y disco se enciende en Configuración → Datos, donde cada
+dato se muestra u oculta por separado.
 
 Si un sensor no está disponible aparece «—», y en Configuración → Datos se explica por qué. AMD no está soportado todavía.
 

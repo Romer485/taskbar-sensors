@@ -1,8 +1,8 @@
 [package]
 name = "taskbar-sensors"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2024"
-description = "Temperatura de CPU y GPU y uso de RAM en la barra de tareas de Windows"
+description = "Temperatura y uso de CPU y GPU, RAM y disco en la barra de tareas de Windows"
 license = "MIT"
 repository = "https://github.com/Romer485/taskbar-sensors"
 
@@ -25,6 +25,7 @@ features = [
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
+    "Win32_System_Performance",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

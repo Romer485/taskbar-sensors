@@ -1,4 +1,4 @@
-//! Temperatura de GPU NVIDIA mediante NVML, incluida en su controlador. No necesita elevación.
+//! Temperatura y uso de GPU NVIDIA mediante NVML, incluida en su controlador. No necesita elevación.
 
 use std::{ffi::c_void, ptr::null_mut};
 
@@ -9,12 +9,22 @@ type Init = unsafe extern "C" fn() -> i32;
 type Count = unsafe extern "C" fn(*mut u32) -> i32;
 type ByIndex = unsafe extern "C" fn(u32, *mut Device) -> i32;
 type Temperature = unsafe extern "C" fn(Device, i32, *mut u32) -> i32;
+type Utilization = unsafe extern "C" fn(Device, *mut Rates) -> i32;
+
+/// `nvmlUtilization_t`
+#[repr(C)]
+#[derive(Default)]
+struct Rates {
+    gpu: u32,
+    memory: u32,
+}
 
 const CORE: i32 = 0;
 
 pub struct NvidiaGpu {
     devices: Vec<Device>,
     temperature: Temperature,
+    utilization: Utilization,
     shutdown: Init,
     _library: Library,
 }
@@ -29,9 +39,10 @@ impl NvidiaGpu {
             let count: Count = library.function(c"nvmlDeviceGetCount_v2")?;
             let by_index: ByIndex = library.function(c"nvmlDeviceGetHandleByIndex_v2")?;
             let temperature: Temperature = library.function(c"nvmlDeviceGetTemperature")?;
+            let utilization: Utilization = library.function(c"nvmlDeviceGetUtilizationRates")?;
             check(init())?;
             // A partir de aquí Drop se encarga de cerrar NVML.
-            let mut gpu = Self { devices: Vec::new(), temperature, shutdown, _library: library };
+            let mut gpu = Self { devices: Vec::new(), temperature, utilization, shutdown, _library: library };
             let mut total = 0;
             check(count(&mut total))?;
             for index in 0..total {
@@ -56,6 +67,15 @@ impl NvidiaGpu {
             }
         }
         hottest.ok_or_else(|| format!("La GPU no informó su temperatura (NVML {last})"))
+    }
+
+    /// Con varias GPU, la más ocupada. Algunas antiguas no lo informan.
+    pub fn usage(&self) -> Option<u32> {
+        let read = |&device: &Device| {
+            let mut rates = Rates::default();
+            (unsafe { (self.utilization)(device, &mut rates) } == 0).then_some(rates.gpu.min(100))
+        };
+        self.devices.iter().filter_map(read).max()
     }
 }
 

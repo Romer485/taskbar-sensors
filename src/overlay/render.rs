@@ -23,27 +23,62 @@ use crate::sensors::Reading;
 pub struct Metric {
     pub name: &'static str,
     pub text: String,
+    pub unit: &'static str,
+    /// Uso, junto a la temperatura.
+    pub usage: Option<String>,
     /// De 0 a 1, para las barras.
     pub fraction: f32,
     pub level: Level,
 }
 
 pub fn metrics(reading: &Reading, config: &Config) -> Vec<Metric> {
-    let metric = |name, value: Option<u32>, unit: &str, limits: Limits| Metric {
+    // El uso no avisa: que la CPU o el disco lleguen al 100 % un momento es normal.
+    const QUIET: Limits = Limits { warn: u32::MAX, hot: u32::MAX };
+    let show = |value: Option<u32>, unit: &str| value.map_or_else(|| "—".to_string(), |v| format!("{v}{unit}"));
+    let metric = |name, value: Option<u32>, unit: &'static str, limits: Limits| Metric {
         name,
-        text: value.map_or_else(|| "—".to_string(), |v| format!("{v}{unit}")),
+        text: show(value, unit),
+        unit,
+        usage: None,
         fraction: value.unwrap_or(0).min(100) as f32 / 100.0,
         level: Level::of(value, limits),
     };
-    let mut list = Vec::with_capacity(3);
-    if config.show_cpu {
-        list.push(metric("CPU", reading.cpu, "°", config.cpu));
-    }
-    if config.show_gpu {
-        list.push(metric("GPU", reading.gpu, "°", config.gpu));
-    }
-    if config.show_ram {
-        list.push(metric("RAM", reading.ram, "%", config.ram));
+    let chip = |name, temperature: Option<Option<u32>>, usage: Option<Option<u32>>, limits| match (temperature, usage) {
+        (Some(temperature), usage) => {
+            Some(Metric { usage: usage.map(|v| show(v, "%")), ..metric(name, temperature, "°", limits) })
+        }
+        (None, Some(usage)) => Some(metric(name, usage, "%", QUIET)),
+        (None, None) => None,
+    };
+    [
+        chip(
+            "CPU",
+            config.show_cpu.then_some(reading.cpu),
+            config.show_cpu_usage.then_some(reading.cpu_usage),
+            config.cpu,
+        ),
+        chip(
+            "GPU",
+            config.show_gpu.then_some(reading.gpu),
+            config.show_gpu_usage.then_some(reading.gpu_usage),
+            config.gpu,
+        ),
+        config.show_ram.then(|| metric("RAM", reading.ram, "%", config.ram)),
+        config.show_disk.then(|| metric("DISCO", reading.disk, "%", QUIET)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// En una barra vertical no caben dos números juntos: el uso pasa a su propia celda.
+fn stacked(metrics: &[Metric]) -> Vec<Metric> {
+    let mut list = Vec::with_capacity(metrics.len() * 2);
+    for metric in metrics {
+        list.push(Metric { usage: None, ..metric.clone() });
+        if let Some(usage) = &metric.usage {
+            list.push(Metric { text: usage.clone(), unit: "%", usage: None, level: Level::Normal, ..metric.clone() });
+        }
     }
     list
 }
@@ -70,6 +105,11 @@ struct Text {
 struct Cell {
     name: Text,
     value: Text,
+    usage: Option<Text>,
+    /// Desde el inicio de la temperatura hasta el inicio del uso.
+    usage_offset: f32,
+    /// Ancho reservado para los números.
+    values: f32,
     width: f32,
     height: f32,
 }
@@ -103,7 +143,9 @@ impl Renderer {
     pub fn draw(&mut self, scene: &Scene) -> Result<(i32, i32)> {
         let k = scene.scale;
         let theme = if scene.vertical { Theme::Compact } else { scene.theme };
-        let cells = scene.metrics.iter().map(|m| self.cell(m, theme, k)).collect::<Result<Vec<_>>>()?;
+        let split = if scene.vertical { stacked(&scene.metrics) } else { Vec::new() };
+        let metrics = if scene.vertical { &split } else { &scene.metrics };
+        let cells = metrics.iter().map(|m| self.cell(m, theme, k)).collect::<Result<Vec<_>>>()?;
 
         let gap = k * if theme == Theme::Pills { 6.0 } else { 10.0 };
         let margin = 6.0 * k;
@@ -126,15 +168,17 @@ impl Renderer {
             // Casi invisible, pero basta para que la franja reciba los clics.
             self.target.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 / 255.0 }));
             self.target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            let painted = self.paint(scene, theme, &cells, size, margin, gap);
+            let painted = self.paint(scene, metrics, theme, &cells, size, margin, gap);
             self.target.EndDraw(None, None).and(painted)
         };
         result.map(|()| size)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn paint(
         &self,
         scene: &Scene,
+        metrics: &[Metric],
         theme: Theme,
         cells: &[Cell],
         size: (i32, i32),
@@ -144,7 +188,7 @@ impl Renderer {
         let k = scene.scale;
         let p = &scene.palette;
         let mut cursor = margin;
-        for (cell, metric) in cells.iter().zip(&scene.metrics) {
+        for (cell, metric) in cells.iter().zip(metrics) {
             let (x, y) = if scene.vertical {
                 ((size.0 as f32 - cell.width) / 2.0, cursor)
             } else {
@@ -155,16 +199,25 @@ impl Renderer {
             let level = p.level(metric.level);
             // En los temas sobrios el número solo se tiñe cuando hay algo que avisar.
             let quiet = if metric.level == Level::Normal { p.text } else { level };
-            let value_right = |right: f32| right - cell.value.width;
+            // La temperatura es lo principal; el uso la acompaña en el color del texto.
+            let values = |right_aligned: bool, x: f32, y: f32, color: Rgb| -> Result<()> {
+                let Some(usage) = &cell.usage else {
+                    let shift = if right_aligned { cell.values - cell.value.width } else { 0.0 };
+                    return self.text(&cell.value, x + shift, y, color);
+                };
+                let shift = if right_aligned { cell.values - cell.usage_offset - usage.width } else { 0.0 };
+                self.text(&cell.value, x + shift, y, color)?;
+                self.text(usage, x + shift + cell.usage_offset, y, p.text)
+            };
             match theme {
                 Theme::Clean | Theme::Color => {
                     self.text(&cell.name, x, y, p.dim)?;
                     let color = if theme == Theme::Color { level } else { quiet };
-                    self.text(&cell.value, x + cell.name.width + 4.0 * k, y, color)?;
+                    values(false, x + cell.name.width + 4.0 * k, y, color)?;
                 }
                 Theme::Bars => {
                     self.text(&cell.name, x, y, p.dim)?;
-                    self.text(&cell.value, value_right(x + cell.width), y, quiet)?;
+                    values(true, x + cell.width - cell.values, y, quiet)?;
                     let (top, height) = (y + cell.name.height + 2.0 * k, 3.0 * k);
                     self.bar(x, top, cell.width, height, p.track)?;
                     if metric.fraction > 0.0 {
@@ -177,10 +230,11 @@ impl Renderer {
                     self.dot(x + 10.0 * k + radius, y + cell.height / 2.0, radius, level)?;
                     let (left, top) = (x + 21.0 * k, y + (cell.height - cell.name.height) / 2.0);
                     self.text(&cell.name, left, top, p.dim)?;
-                    self.text(&cell.value, left + cell.name.width + 4.0 * k, top, quiet)?;
+                    values(false, left + cell.name.width + 4.0 * k, top, quiet)?;
                 }
                 Theme::Compact => {
-                    self.text(&cell.value, x + (cell.width - cell.value.width) / 2.0, y, level)?;
+                    let used = cell.usage.as_ref().map_or(cell.value.width, |usage| cell.usage_offset + usage.width);
+                    values(false, x + (cell.width - used) / 2.0, y, level)?;
                     let top = y + cell.height - cell.name.height;
                     self.text(&cell.name, x + (cell.width - cell.name.width) / 2.0, top, p.dim)?;
                 }
@@ -199,14 +253,18 @@ impl Renderer {
             _ => (12.5, 12.5),
         };
         let name = self.measure(metric.name, name_size * k, DWRITE_FONT_WEIGHT_NORMAL)?;
-        let value = self.measure(&metric.text, value_size * k, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
+        let number = |text: &str| self.measure(text, value_size * k, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        let value = number(&metric.text)?;
+        let usage = metric.usage.as_deref().map(number).transpose()?;
         // Ancho fijo para dos cifras, para que la franja no baile. El espacio antes del símbolo
         // depende de la última cifra, así que se reserva el mayor.
-        let unit = if metric.name == "RAM" { "%" } else { "°" };
-        let mut value_width = value.width;
-        for digit in 0..10 {
-            let sample = self.measure(&format!("8{digit}{unit}"), value_size * k, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
-            value_width = value_width.max(sample.width);
+        let reserve = |unit: &str, width: f32| -> Result<f32> {
+            (0..10).try_fold(width, |widest, digit| Ok(widest.max(number(&format!("8{digit}{unit}"))?.width)))
+        };
+        let mut value_width = reserve(metric.unit, value.width)?;
+        let usage_offset = value_width + 4.0 * k;
+        if let Some(usage) = &usage {
+            value_width = usage_offset + reserve("%", usage.width)?;
         }
         let inline = name.width + 4.0 * k + value_width;
         let (width, height) = match theme {
@@ -215,7 +273,7 @@ impl Renderer {
             Theme::Pills => (inline + 31.0 * k, name.height + 7.0 * k),
             Theme::Compact => (name.width.max(value_width), name.height + value.height - 3.0 * k),
         };
-        Ok(Cell { name, value, width, height })
+        Ok(Cell { name, value, usage, usage_offset, values: value_width, width, height })
     }
 
     fn measure(&self, text: &str, size: f32, weight: DWRITE_FONT_WEIGHT) -> Result<Text> {
@@ -373,9 +431,32 @@ mod tests {
     use super::*;
     use crate::palette::Accent;
 
+    fn full() -> Reading {
+        Reading {
+            cpu: Some(44),
+            gpu: Some(43),
+            ram: Some(51),
+            cpu_usage: Some(12),
+            gpu_usage: Some(5),
+            disk: Some(3),
+            ..Default::default()
+        }
+    }
+
+    fn everything() -> Config {
+        Config { show_cpu_usage: true, show_gpu_usage: true, show_disk: true, ..Config::default() }
+    }
+
+    fn shown(config: Config) -> Vec<String> {
+        metrics(&full(), &config)
+            .into_iter()
+            .map(|m| [m.name.to_string(), m.text].into_iter().chain(m.usage).collect::<Vec<_>>().join(" "))
+            .collect()
+    }
+
     fn scene(theme: Theme, vertical: bool, cpu: Option<u32>) -> Scene {
-        let config = Config { theme, ..Config::default() };
-        let reading = Reading { cpu, gpu: Some(43), ram: Some(51), ..Default::default() };
+        let config = Config { theme, ..everything() };
+        let reading = Reading { cpu, ..full() };
         Scene {
             metrics: metrics(&reading, &config),
             theme,
@@ -388,11 +469,34 @@ mod tests {
     }
 
     #[test]
-    fn shows_exactly_what_was_approved() {
-        let reading = Reading { cpu: Some(44), gpu: Some(43), ram: Some(51), ..Default::default() };
-        let shown: Vec<_> =
-            metrics(&reading, &Config::default()).iter().map(|m| format!("{} {}", m.name, m.text)).collect();
-        assert_eq!(shown, ["CPU 44°", "GPU 43°", "RAM 51%"]);
+    fn starts_exactly_as_it_was_approved() {
+        assert_eq!(shown(Config::default()), ["CPU 44°", "GPU 43°", "RAM 51%"]);
+    }
+
+    #[test]
+    fn usage_goes_next_to_its_temperature() {
+        assert_eq!(shown(everything()), ["CPU 44° 12%", "GPU 43° 5%", "RAM 51%", "DISCO 3%"]);
+    }
+
+    #[test]
+    fn usage_can_be_shown_without_temperature() {
+        let config = Config { show_cpu: false, show_gpu: false, show_gpu_usage: false, ..everything() };
+        assert_eq!(shown(config), ["CPU 12%", "RAM 51%", "DISCO 3%"]);
+    }
+
+    #[test]
+    fn full_usage_is_not_a_warning() {
+        let reading = Reading { cpu_usage: Some(100), disk: Some(100), ..full() };
+        let config = Config { show_cpu: false, ..everything() };
+        assert!(metrics(&reading, &config).iter().all(|m| m.level == Level::Normal));
+    }
+
+    #[test]
+    fn vertical_bar_gives_usage_its_own_cell() {
+        let list = stacked(&metrics(&full(), &everything()));
+        let texts: Vec<_> = list.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(texts, ["44°", "12%", "43°", "5%", "51%", "3%"]);
+        assert!(list.iter().all(|m| m.usage.is_none()));
     }
 
     #[test]
@@ -402,8 +506,8 @@ mod tests {
 
     #[test]
     fn hidden_metrics_are_left_out() {
-        let config = Config { show_gpu: false, ..Config::default() };
-        assert_eq!(metrics(&Reading::default(), &config).len(), 2);
+        let config = Config { show_gpu: false, show_gpu_usage: false, ..everything() };
+        assert_eq!(metrics(&Reading::default(), &config).len(), 3);
     }
 
     #[test]
@@ -412,7 +516,7 @@ mod tests {
         for theme in Theme::ALL {
             let two_digits = renderer.draw(&scene(theme, false, Some(44))).unwrap();
             assert_eq!(two_digits.1, 48);
-            assert!((60..300).contains(&two_digits.0), "{theme:?} mide {two_digits:?}");
+            assert!((60..480).contains(&two_digits.0), "{theme:?} mide {two_digits:?}");
             for other in [7, 11, 77, 88] {
                 assert_eq!(renderer.draw(&scene(theme, false, Some(other))).unwrap(), two_digits, "{theme:?} {other}");
             }

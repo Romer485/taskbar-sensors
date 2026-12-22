@@ -1,0 +1,70 @@
+//! Temperatura de GPU NVIDIA mediante NVML, incluida en su controlador. No necesita elevación.
+
+use std::{ffi::c_void, ptr::null_mut};
+
+use crate::system::Library;
+
+type Device = *mut c_void;
+type Init = unsafe extern "C" fn() -> i32;
+type Count = unsafe extern "C" fn(*mut u32) -> i32;
+type ByIndex = unsafe extern "C" fn(u32, *mut Device) -> i32;
+type Temperature = unsafe extern "C" fn(Device, i32, *mut u32) -> i32;
+
+const CORE: i32 = 0;
+
+pub struct NvidiaGpu {
+    devices: Vec<Device>,
+    temperature: Temperature,
+    shutdown: Init,
+    _library: Library,
+}
+
+impl NvidiaGpu {
+    pub fn open() -> Result<Self, String> {
+        let library = Library::system32("nvml.dll").map_err(|_| "No se encontró una GPU NVIDIA".to_string())?;
+        // SAFETY: firmas tomadas de nvml.h; la biblioteca vive tanto como los punteros.
+        unsafe {
+            let init: Init = library.function(c"nvmlInit_v2")?;
+            let shutdown: Init = library.function(c"nvmlShutdown")?;
+            let count: Count = library.function(c"nvmlDeviceGetCount_v2")?;
+            let by_index: ByIndex = library.function(c"nvmlDeviceGetHandleByIndex_v2")?;
+            let temperature: Temperature = library.function(c"nvmlDeviceGetTemperature")?;
+            check(init())?;
+            // A partir de aquí Drop se encarga de cerrar NVML.
+            let mut gpu = Self { devices: Vec::new(), temperature, shutdown, _library: library };
+            let mut total = 0;
+            check(count(&mut total))?;
+            for index in 0..total {
+                let mut device = null_mut();
+                if by_index(index, &mut device) == 0 {
+                    gpu.devices.push(device);
+                }
+            }
+            if gpu.devices.is_empty() { Err("No se encontró una GPU NVIDIA".into()) } else { Ok(gpu) }
+        }
+    }
+
+    /// Con varias GPU, la más caliente.
+    pub fn temperature(&self) -> Result<u32, String> {
+        let mut hottest = None;
+        let mut last = 0;
+        for &device in &self.devices {
+            let mut value = 0;
+            last = unsafe { (self.temperature)(device, CORE, &mut value) };
+            if last == 0 && value <= 150 {
+                hottest = hottest.max(Some(value));
+            }
+        }
+        hottest.ok_or_else(|| format!("La GPU no informó su temperatura (NVML {last})"))
+    }
+}
+
+impl Drop for NvidiaGpu {
+    fn drop(&mut self) {
+        unsafe { (self.shutdown)() };
+    }
+}
+
+fn check(code: i32) -> Result<(), String> {
+    if code == 0 { Ok(()) } else { Err(format!("El controlador NVIDIA no respondió (NVML {code})")) }
+}

@@ -1,0 +1,56 @@
+# Taskbar Sensors
+
+Temperatura de CPU y GPU y uso de RAM en la barra de tareas de Windows. Transparente, ligero y sin iconos.
+
+![La franja junto al reloj](docs/franja.png)
+
+## Instalar
+
+1. Descarga `TaskbarSensors-Setup-x64.exe` de la [última versión](https://github.com/Romer485/taskbar-sensors/releases/latest).
+2. Ábrelo y acepta el permiso de administrador. Como no tiene un certificado comercial, Windows puede avisar de «editor desconocido».
+3. Para ver la temperatura de la CPU instala también [PawnIO](https://pawnio.eu), el controlador que permite leerla.
+
+Funciona en Windows 10 (1809 o posterior) y está pensado también para Windows 11, donde aún no se ha probado.
+
+## Usar
+
+- **Doble clic** en la franja: configuración.
+- **Clic derecho**: tema, posición y salir.
+- **Moverla**: desmarca «Fijar posición» y arrástrala.
+
+![Ventana de configuración](docs/configuracion.png)
+
+Hay cinco temas: Limpio, Color, Barras, Cápsulas y Compacto. El texto se aclara u oscurece según lo que haya detrás,
+y los números cambian a ámbar o rojo en los límites que elijas.
+
+## Qué lee
+
+| Dato | Origen | Requisitos |
+| --- | --- | --- |
+| CPU | Temperatura del paquete | CPU Intel, PawnIO y permisos de administrador |
+| GPU | Temperatura del núcleo; con varias, la más alta | GPU NVIDIA |
+| RAM | Memoria física en uso | Ninguno |
+
+Si un sensor no está disponible aparece «—», y en Configuración → Datos se explica por qué. AMD no está soportado todavía.
+
+## Privacidad y seguridad
+
+No envía datos de uso. Solo se conecta a GitHub para buscar versiones nuevas, y se puede desactivar. Las actualizaciones
+se instalan cuando tú lo pides y solo si su firma es válida. «Iniciar con Windows» usa una tarea programada con permisos
+de administrador; al desinstalar se elimina.
+
+## Compilar
+
+Necesitas Rust y las herramientas de compilación de Visual Studio.
+
+```powershell
+cargo test
+cargo run
+```
+
+`publicar.ps1` crea y firma el instalador (requiere Inno Setup 6, `rsign2` y la clave de firma). El diseño está en
+[docs/diseno.md](docs/diseno.md).
+
+## Licencia
+
+MIT. `IntelMSR.bin` pertenece a [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) y se distribuye bajo LGPL 2.1 o posterior.

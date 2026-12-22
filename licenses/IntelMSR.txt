@@ -1,0 +1,3 @@
+IntelMSR.bin es un módulo firmado de PawnIO.Modules, de namazso, distribuido sin cambios bajo LGPL 2.1 o posterior.
+Código fuente: https://github.com/namazso/PawnIO.Modules
+Esta copia procede de LibreHardwareMonitorLib 0.9.6. El texto de la licencia está en LGPL-2.1.txt.

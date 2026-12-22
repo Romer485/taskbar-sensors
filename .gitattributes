@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.iss text eol=crlf
+*.png binary
+*.ico binary
+*.bin binary
+tests/data/* -text
+assets/update.pub -text

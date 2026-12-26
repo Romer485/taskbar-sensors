@@ -27,16 +27,19 @@ y los números cambian a ámbar o rojo en los límites que elijas.
 
 | Dato | Origen | Requisitos |
 | --- | --- | --- |
-| CPU, temperatura | Temperatura del paquete | CPU Intel, PawnIO y permisos de administrador |
+| CPU, temperatura | Temperatura del paquete | CPU Intel o AMD Ryzen, PawnIO y permisos de administrador |
 | CPU, uso | El mismo contador que el Administrador de tareas | Ninguno |
-| GPU, temperatura y uso | Controlador de NVIDIA; con varias, el valor más alto | GPU NVIDIA |
+| GPU, temperatura y uso | Controlador de NVIDIA o AMD; con varias, el valor más alto | GPU NVIDIA o AMD Radeon y su controlador |
 | RAM | Memoria física en uso | Ninguno |
 | Disco | Actividad, no espacio ocupado; con varios, el más ocupado | Ninguno |
 
 De inicio se ven las temperaturas y la RAM. El uso de CPU, GPU y disco se enciende en Configuración → Datos, donde cada
 dato se muestra u oculta por separado.
 
-Si un sensor no está disponible aparece «—», y en Configuración → Datos se explica por qué. AMD no está soportado todavía.
+Si un sensor no está disponible aparece «—», y en Configuración → Datos se explica por qué.
+
+La marca se detecta sola. La lectura en AMD es nueva y aún no se ha comprobado en un equipo real. Si hay una tarjeta
+dedicada, la gráfica integrada en el procesador no se cuenta.
 
 ## Privacidad y seguridad
 
@@ -58,4 +61,5 @@ cargo run
 
 ## Licencia
 
-MIT. `IntelMSR.bin` pertenece a [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) y se distribuye bajo LGPL 2.1 o posterior.
+MIT. `IntelMSR.bin` y `AMDFamily17.bin` pertenecen a [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) y se
+distribuyen bajo LGPL 2.1 o posterior.

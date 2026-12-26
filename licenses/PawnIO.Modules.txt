@@ -1,0 +1,3 @@
+IntelMSR.bin y AMDFamily17.bin son módulos firmados de PawnIO.Modules, de namazso, distribuidos sin cambios bajo LGPL 2.1 o posterior.
+Código fuente: https://github.com/namazso/PawnIO.Modules
+Estas copias proceden de LibreHardwareMonitorLib 0.9.6. El texto de la licencia está en LGPL-2.1.txt.

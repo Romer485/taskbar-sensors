@@ -1,14 +1,19 @@
 //! Lectura de sensores. Cada fuente falla por separado y nunca inventa valores.
 
+mod cpu;
+mod cpu_amd;
 mod cpu_intel;
+mod gpu;
+mod gpu_amd;
 mod gpu_nvidia;
 mod load;
 mod memory;
+mod pawnio;
 
 use std::time::{Duration, Instant};
 
-use cpu_intel::IntelCpu;
-use gpu_nvidia::NvidiaGpu;
+use cpu::Cpu;
+use gpu::Gpu;
 use load::LoadMeter;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -72,8 +77,8 @@ impl<T> Source<T> {
 }
 
 pub struct Sensors {
-    cpu: Source<IntelCpu>,
-    gpu: Source<NvidiaGpu>,
+    cpu: Source<Cpu>,
+    gpu: Source<Gpu>,
     load: Source<LoadMeter>,
 }
 
@@ -83,15 +88,15 @@ impl Sensors {
     }
 
     pub fn read(&mut self) -> Reading {
-        let cpu = self.cpu.read(IntelCpu::open, IntelCpu::temperature);
-        let gpu = self.gpu.read(NvidiaGpu::open, NvidiaGpu::temperature);
+        let cpu = self.cpu.read(Cpu::open, Cpu::temperature);
+        let gpu = self.gpu.read(Gpu::open, Gpu::temperature);
         let load = self.load.read(LoadMeter::open, LoadMeter::read).unwrap_or_default();
         Reading {
             cpu,
             gpu,
             ram: memory::used_percent(),
             cpu_usage: load.cpu,
-            gpu_usage: self.gpu.device.as_ref().and_then(NvidiaGpu::usage),
+            gpu_usage: self.gpu.device.as_ref().and_then(Gpu::usage),
             disk: load.disk,
             cpu_error: self.cpu.error.clone(),
             gpu_error: self.gpu.error.clone(),

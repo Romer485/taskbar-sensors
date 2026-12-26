@@ -20,8 +20,15 @@ de tareas, sin el recuadro opaco que desentonaba, con temas, configuración y ac
 - El uso no cambia de color: llegar al 100 % un momento es normal. La RAM conserva sus avisos.
 - En una barra vertical el uso pasa a su propia celda.
 
+## AMD (2.2)
+- La marca se detecta sola; en equipos Intel y NVIDIA nada cambia.
+- CPU Ryzen: módulo `AMDFamily17.bin` de PawnIO, con el cálculo de k10temp (Linux) y el turno `Access_PCI` que comparten
+  los demás monitores.
+- GPU Radeon: ADL, la biblioteca del controlador. PMLog en las recientes; OverdriveN y Overdrive5 en las RX 400 y 500.
+- Una NVIDIA tiene preferencia sobre una AMD, y una tarjeta dedicada sobre la integrada en el procesador.
+
 ## Fuera de esta versión
-Sensores AMD, varios monitores, gráficos históricos y telemetría.
+Varios monitores, gráficos históricos y telemetría.
 
 ## Enfoques considerados
 1. **Franja Win32 + Direct2D y configuración aparte con egui (elegido).** La franja consume poco porque la
@@ -34,7 +41,7 @@ Sensores AMD, varios monitores, gráficos históricos y telemetría.
 | --- | --- |
 | `config.rs` | Ajustes en `%LOCALAPPDATA%\taskbar-sensors\config.json` |
 | `palette.rs` | Colores, niveles de temperatura y contraste |
-| `sensors/` | CPU Intel (PawnIO), GPU NVIDIA (NVML), RAM y uso de CPU y disco (contadores de Windows) |
+| `sensors/` | CPU Intel y AMD (PawnIO), GPU NVIDIA (NVML) y AMD (ADL), RAM y uso de CPU y disco (contadores de Windows) |
 | `overlay/` | Ventana de la franja, posición y dibujo |
 | `settings.rs` | Ventana de configuración |
 | `autostart.rs` | Tarea programada con permisos elevados |

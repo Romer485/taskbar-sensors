@@ -38,6 +38,7 @@ Name: "autostart"; Description: "Iniciar con Windows"; Check: IsFreshInstall
 
 [Files]
 Source: "..\target\release\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\AMDFamily17.bin"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\IntelMSR.bin"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion

@@ -30,8 +30,11 @@ pub struct NvidiaGpu {
 }
 
 impl NvidiaGpu {
-    pub fn open() -> Result<Self, String> {
-        let library = Library::system32("nvml.dll").map_err(|_| "No se encontró una GPU NVIDIA".to_string())?;
+    /// `None` si el equipo no tiene una GPU NVIDIA en uso.
+    pub fn open() -> Result<Option<Self>, String> {
+        /// Quedan restos del controlador, pero no hay ninguna tarjeta que lo use.
+        const DRIVER_NOT_LOADED: i32 = 9;
+        let Ok(library) = Library::system32("nvml.dll") else { return Ok(None) };
         // SAFETY: firmas tomadas de nvml.h; la biblioteca vive tanto como los punteros.
         unsafe {
             let init: Init = library.function(c"nvmlInit_v2")?;
@@ -40,7 +43,10 @@ impl NvidiaGpu {
             let by_index: ByIndex = library.function(c"nvmlDeviceGetHandleByIndex_v2")?;
             let temperature: Temperature = library.function(c"nvmlDeviceGetTemperature")?;
             let utilization: Utilization = library.function(c"nvmlDeviceGetUtilizationRates")?;
-            check(init())?;
+            match init() {
+                DRIVER_NOT_LOADED => return Ok(None),
+                code => check(code)?,
+            }
             // A partir de aquí Drop se encarga de cerrar NVML.
             let mut gpu = Self { devices: Vec::new(), temperature, utilization, shutdown, _library: library };
             let mut total = 0;
@@ -51,7 +57,7 @@ impl NvidiaGpu {
                     gpu.devices.push(device);
                 }
             }
-            if gpu.devices.is_empty() { Err("No se encontró una GPU NVIDIA".into()) } else { Ok(gpu) }
+            Ok((!gpu.devices.is_empty()).then_some(gpu))
         }
     }
 

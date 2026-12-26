@@ -1,6 +1,6 @@
 [package]
 name = "taskbar-sensors"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 description = "Temperatura y uso de CPU y GPU, RAM y disco en la barra de tareas de Windows"
 license = "MIT"
